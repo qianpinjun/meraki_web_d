@@ -114,6 +114,16 @@ export function renderCheckins() {
           ]),
         ])
       );
+    } else if (store.checkinsFeedFailed && !store.checkins.some((c) => c.responses?.length > 0)) {
+      root.appendChild(
+        h('div', { class: 'callout info', style: { marginBottom: '16px' } }, [
+          icon('alert', 15),
+          h('div', {}, [
+            h('strong', { text: 'Teacher replies couldn’t be fetched from meraki-education.app.' }),
+            h('div', { text: 'Meraki serves check-in replies through a server function that may block cross-origin browser requests or changed build hash. Check meraki-education.app directly if a teacher replied.' }),
+          ]),
+        ])
+      );
     }
 
     root.appendChild(
@@ -163,14 +173,37 @@ export function renderCheckins() {
             ? h('div', { class: 'empty-state', style: { padding: '24px 8px' }, text: 'No check-ins recorded.' })
             : h('div', { class: 'list-stack' }, store.checkins.map((c) => {
                 const m = MOODS.find((x) => x.value === Number(c.mood)) || MOODS[2];
-                return h('div', { class: 'list-row' }, [
-                  h('span', { class: 'pill mono', text: `${c.mood}/5` }),
+                const responses = Array.isArray(c.responses) ? c.responses : [];
+                return h('div', { class: 'list-row', style: { alignItems: 'flex-start' } }, [
+                  h('span', { class: 'pill mono', style: { marginTop: '2px' }, text: `${c.mood}/5` }),
                   h('div', { class: 'row-main' }, [
                     h('div', { class: 'row-title' }, [
                       h('span', { text: m.label }),
                       h('span', { class: 'row-sub', text: formatShortDate(c.date) }),
+                      responses.length > 0
+                        ? h('span', { class: 'pill pill-accent', text: `${responses.length} ${responses.length === 1 ? 'reply' : 'replies'}` })
+                        : null,
                     ]),
-                    c.note ? h('div', { class: 'row-sub sensitive', text: c.note }) : null,
+                    c.note ? h('div', { class: 'row-sub sensitive', style: { marginTop: '3px', color: 'var(--text-primary)' }, text: c.note }) : null,
+                    responses.length > 0
+                      ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '10px' } }, responses.map((r) => {
+                          const who = r.author || (r.author_id ? personName(r.author_id) : 'Teacher');
+                          return h('div', {
+                            style: {
+                              padding: '10px 12px',
+                              borderRadius: 'var(--r-sm)',
+                              background: 'var(--bg-subtle)',
+                              borderLeft: '3px solid var(--accent)',
+                            },
+                          }, [
+                            h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '4px' } }, [
+                              h('strong', { class: 'sensitive', style: { fontSize: '12px', color: 'var(--accent)' }, text: who }),
+                              r.created_at ? h('span', { class: 'mono', style: { fontSize: '10.5px', color: 'var(--text-muted)' }, text: formatDateTime(r.created_at) }) : null,
+                            ]),
+                            h('div', { class: 'sensitive', style: { fontSize: '12.5px', color: 'var(--text-primary)', whiteSpace: 'pre-wrap' }, text: r.body }),
+                          ]);
+                        }))
+                      : null,
                   ]),
                 ]);
               })),

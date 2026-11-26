@@ -231,9 +231,20 @@ export function createDemoSnapshot() {
   ];
 
   const checkins = [
-    { id: 'chk-1', student_id: STUDENT_ID, mood: 4, note: 'Good flow today — wrapped up the CS maze lab early.', date: offsetDay(-1), created_at: offsetIso(-1, 13) },
-    { id: 'chk-2', student_id: STUDENT_ID, mood: 3, note: 'Busy week with physics lab and essay due back-to-back.', date: offsetDay(-3), created_at: offsetIso(-3, 13) },
-    { id: 'chk-3', student_id: STUDENT_ID, mood: 5, note: 'Nailed the Calculus Unit 2 exam!', date: offsetDay(-8), created_at: offsetIso(-8, 15) },
+    {
+      id: 'chk-1', student_id: STUDENT_ID, mood: 4, note: 'Good flow today — wrapped up the CS maze lab early.', date: offsetDay(-1), created_at: offsetIso(-1, 13),
+      responses: [],
+    },
+    {
+      id: 'chk-2', student_id: STUDENT_ID, mood: 3, note: 'Busy week with physics lab and essay due back-to-back.', date: offsetDay(-3), created_at: offsetIso(-3, 13),
+      responses: [
+        { id: 'cr-1', author: 'Claire M.', author_id: T_CLAIRE, body: 'Thanks for letting me know, Joshua — happy to look over your essay outline after class if that helps lighten the load.', created_at: offsetIso(-3, 16) },
+      ],
+    },
+    {
+      id: 'chk-3', student_id: STUDENT_ID, mood: 5, note: 'Nailed the Calculus Unit 2 exam!', date: offsetDay(-8), created_at: offsetIso(-8, 15),
+      responses: [],
+    },
   ];
 
   const behavior_notes = [

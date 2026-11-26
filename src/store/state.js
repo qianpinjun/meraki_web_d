@@ -39,6 +39,7 @@ export const store = {
   errors: [],
   checkinsUnavailable: false,
   checkinsSource: 'rest',
+  checkinsFeedFailed: false,
 
   // Preferences
   prefs: initialPrefs,
@@ -311,33 +312,114 @@ export async function hydrateAll() {
       return { gradesPage, subsPage, attPage, quizSubPage };
     })();
 
-    // 4. Check-ins with automatic 403 fallback to §8.7 server function
+    // 4. Check-ins: fetch BOTH §8.7 server function (includes teacher responses[]) AND REST table, then merge
+    const normalizeResponse = (r) => {
+      if (typeof r === 'string') return { id: null, author: null, author_id: null, body: r, created_at: null };
+      if (!r || typeof r !== 'object') return null;
+      const body = r.body ?? r.message ?? r.note ?? r.response ?? r.text ?? r.content ?? '';
+      if (!String(body).trim()) return null;
+      return {
+        id: r.id ?? null,
+        author: r.authorName ?? r.teacherName ?? r.staffName ?? r.senderName ?? r.responderName ?? r.author_name ?? r.teacher_name ?? r.staff_name ?? null,
+        author_id: r.authorId ?? r.author_id ?? r.teacherId ?? r.teacher_id ?? r.staffId ?? r.staff_id ?? r.createdBy ?? r.created_by ?? r.userId ?? r.user_id ?? null,
+        body: String(body),
+        created_at: r.createdAt ?? r.created_at ?? r.sentAt ?? r.sent_at ?? r.updatedAt ?? r.updated_at ?? null,
+      };
+    };
+
     const checkinsWork = (async () => {
-      try {
-        const rows = await api.getTable('checkins', 'select=id,mood,note,date,created_at&order=date.desc&limit=69');
-        store.checkinsSource = 'rest';
-        return rows;
-      } catch (err) {
-        if (err.status === 403) {
-          try {
-            const feed = await api.callServerFnGet(api.SERVER_FNS.checkinsFeed, { teacherMode: false });
-            if (Array.isArray(feed)) {
-              store.checkinsSource = 'serverFn';
-              return feed.map((c) => ({
-                id: c.id,
-                mood: c.mood,
-                note: c.note,
-                date: c.date,
-                created_at: c.createdAt || c.created_at,
-              }));
-            }
-          } catch {}
-          store.checkinsUnavailable = true;
-          return [];
+      store.checkinsFeedFailed = false;
+      const [feedRes, restRes] = await Promise.allSettled([
+        api.callServerFnGet(api.SERVER_FNS.checkinsFeed, { teacherMode: false }),
+        api.getTable('checkins', 'select=*&order=date.desc&limit=69'),
+      ]);
+
+      const byId = new Map();
+      let gotFeed = false;
+      let gotRest = false;
+
+      if (feedRes.status === 'fulfilled') {
+        const list = Array.isArray(feedRes.value)
+          ? feedRes.value
+          : (Array.isArray(feedRes.value?.checkins) ? feedRes.value.checkins : null);
+        if (list) {
+          gotFeed = true;
+          for (const c of list) {
+            const rawResps = Array.isArray(c.responses) ? c.responses : (c.response ? [c.response] : []);
+            byId.set(c.id, {
+              id: c.id,
+              mood: c.mood,
+              note: c.note,
+              date: c.date,
+              created_at: c.createdAt || c.created_at,
+              responses: rawResps.map(normalizeResponse).filter(Boolean),
+            });
+          }
         }
-        store.errors.push({ label: 'check-ins', message: err.message });
+      } else {
+        store.checkinsFeedFailed = true;
+      }
+
+      if (restRes.status === 'fulfilled' && Array.isArray(restRes.value)) {
+        gotRest = true;
+        for (const c of restRes.value) {
+          const inlineResps = [];
+          if (Array.isArray(c.responses)) inlineResps.push(...c.responses);
+          if (c.response) inlineResps.push(c.response);
+          if (c.teacher_response) inlineResps.push({ body: c.teacher_response, author: c.responded_by_name, author_id: c.responded_by, created_at: c.responded_at });
+          if (byId.has(c.id)) {
+            const existing = byId.get(c.id);
+            if (existing.responses.length === 0 && inlineResps.length > 0) {
+              existing.responses = inlineResps.map(normalizeResponse).filter(Boolean);
+            }
+            continue;
+          }
+          byId.set(c.id, {
+            id: c.id,
+            mood: c.mood,
+            note: c.note,
+            date: c.date,
+            created_at: c.created_at,
+            responses: inlineResps.map(normalizeResponse).filter(Boolean),
+          });
+        }
+      }
+
+      // If serverFn didn't provide responses (e.g. CORS or build hash change), try direct REST tables silently
+      const hasAnyResponses = [...byId.values()].some((c) => c.responses.length > 0);
+      if (byId.size > 0 && !hasAnyResponses) {
+        const extraTables = [
+          api.getTable('checkin_responses', 'select=*&order=created_at.asc'),
+          api.getTable('checkin_replies', 'select=*&order=created_at.asc'),
+        ];
+        const extraResults = await Promise.allSettled(extraTables);
+        for (const res of extraResults) {
+          if (res.status === 'fulfilled' && Array.isArray(res.value)) {
+            for (const row of res.value) {
+              const cid = row.checkin_id ?? row.checkinId;
+              const target = cid ? byId.get(cid) : null;
+              const norm = normalizeResponse(row);
+              if (target && norm) target.responses.push(norm);
+            }
+          }
+        }
+      }
+
+      if (gotFeed) {
+        store.checkinsSource = 'serverFn';
+      } else if (gotRest) {
+        store.checkinsSource = 'rest';
+      } else {
+        const err = restRes.status === 'rejected' ? restRes.reason : feedRes.reason;
+        if (err?.status === 403) {
+          store.checkinsUnavailable = true;
+        } else if (err) {
+          store.errors.push({ label: 'check-ins', message: err.message });
+        }
         return [];
       }
+
+      return [...byId.values()].sort((a, b) => String(b.date || b.created_at || '').localeCompare(String(a.date || a.created_at || '')));
     })();
 
     const [light, heavy, checkins] = await Promise.all([lightWork, heavyWork, checkinsWork]);

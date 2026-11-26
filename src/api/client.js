@@ -469,6 +469,16 @@ export async function uploadSchoolFile(assignmentId, studentId, file) {
 
 /* ==================== TanStack Start Server Functions (§8) ==================== */
 
+async function parseServerFnPayload(resp) {
+  const raw = await resp.json();
+  if (raw && typeof raw === 'object') {
+    if (typeof raw.t === 'number') return decodeServerFnResponse(raw);
+    if (raw.t && typeof raw.t === 'object' && typeof raw.t.t === 'number') return decodeServerFnResponse(raw.t);
+    if ('result' in raw || 'error' in raw) return { result: raw.result, error: raw.error };
+  }
+  return { result: raw, error: null };
+}
+
 export async function callServerFn(id, data) {
   const init = data === undefined
     ? { method: 'POST', headers: { Accept: 'application/json', 'x-tsr-serverfn': 'true' } }
@@ -479,7 +489,7 @@ export async function callServerFn(id, data) {
       };
   const resp = await authedRequest(`${APP_URL}/_serverFn/${id}`, init);
   if (!resp.ok) throw new Error(`Server function unavailable (${resp.status})`);
-  const { result, error } = decodeServerFnResponse(await resp.json());
+  const { result, error } = await parseServerFnPayload(resp);
   if (error != null) {
     throw new Error(typeof error === 'object' ? error.message || JSON.stringify(error) : String(error));
   }
@@ -493,7 +503,7 @@ export async function callServerFnGet(id, data) {
     headers: { Accept: 'application/json', 'x-tsr-serverfn': 'true' },
   });
   if (!resp.ok) throw new Error(`Server function unavailable (${resp.status})`);
-  const { result, error } = decodeServerFnResponse(await resp.json());
+  const { result, error } = await parseServerFnPayload(resp);
   if (error != null) {
     throw new Error(typeof error === 'object' ? error.message || JSON.stringify(error) : String(error));
   }
