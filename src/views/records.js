@@ -116,12 +116,20 @@ export function renderCheckins() {
       );
     } else if (store.checkinsFeedFailed && !store.checkins.some((c) => c.responses?.length > 0)) {
       root.appendChild(
-        h('div', { class: 'callout info', style: { marginBottom: '16px' } }, [
-          icon('alert', 15),
-          h('div', {}, [
-            h('strong', { text: 'Teacher replies couldn’t be fetched from meraki-education.app.' }),
-            h('div', { text: 'Meraki serves check-in replies through a server function that may block cross-origin browser requests or changed build hash. Check meraki-education.app directly if a teacher replied.' }),
+        h('div', { class: 'callout info', style: { marginBottom: '16px', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' } }, [
+          h('div', { style: { display: 'flex', gap: '9px', alignItems: 'flex-start', flex: '1', minWidth: '240px' } }, [
+            icon('alert', 15),
+            h('div', {}, [
+              h('strong', { text: 'Teacher replies are only available on meraki-education.app.' }),
+              h('div', { text: `Meraki restricts its check-in replies server function from third-party origins (${store.checkinsFeedError || 'CORS / build hash'}).` }),
+            ]),
           ]),
+          h('a', {
+            class: 'btn btn-sm',
+            href: 'https://meraki-education.app/wellbeing',
+            target: '_blank',
+            rel: 'noopener noreferrer',
+          }, [icon('external', 13), 'Open on Meraki']),
         ])
       );
     }

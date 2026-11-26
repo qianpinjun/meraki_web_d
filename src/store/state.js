@@ -40,6 +40,7 @@ export const store = {
   checkinsUnavailable: false,
   checkinsSource: 'rest',
   checkinsFeedFailed: false,
+  checkinsFeedError: null,
 
   // Preferences
   prefs: initialPrefs,
@@ -329,6 +330,7 @@ export async function hydrateAll() {
 
     const checkinsWork = (async () => {
       store.checkinsFeedFailed = false;
+      store.checkinsFeedError = null;
       const [feedRes, restRes] = await Promise.allSettled([
         api.callServerFnGet(api.SERVER_FNS.checkinsFeed, { teacherMode: false }),
         api.getTable('checkins', 'select=*&order=date.desc&limit=69'),
@@ -358,6 +360,7 @@ export async function hydrateAll() {
         }
       } else {
         store.checkinsFeedFailed = true;
+        store.checkinsFeedError = feedRes.reason?.message || 'Blocked by browser CORS or changed build hash';
       }
 
       if (restRes.status === 'fulfilled' && Array.isArray(restRes.value)) {
