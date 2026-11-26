@@ -6,7 +6,7 @@ import {
   gradeTone, daysUntil, relativeDueLabel, formatShortDate, localDateStr,
 } from '../utils/math.js';
 import {
-  store, setRoute, classById, submissionForAssignment, unreadMessageCount, isDemo,
+  store, setRoute, classById, submissionForAssignment, gradeForAssignment, unreadMessageCount, isDemo,
 } from '../store/state.js';
 
 export function renderOverview({ onOpenAssignment, onOpenClass }) {
@@ -39,10 +39,14 @@ export function renderOverview({ onOpenAssignment, onOpenClass }) {
 
   const upcoming = store.assignments
     .filter((a) => {
+      const grade = gradeForAssignment(a.id);
+      if (grade && grade.points_earned != null) return false;
       const sub = submissionForAssignment(a.id);
       if (sub && ['submitted', 'collected', 'returned'].includes(sub.status)) return false;
       const d = daysUntil(a.due_date);
-      return d != null && d >= -7 && d <= 10;
+      if (d == null) return false;
+      if (d < 0 && a.submission_mode !== 'online') return false;
+      return d >= -7 && d <= 10;
     })
     .sort((a, b) => (a.due_date || '').localeCompare(b.due_date || ''));
 

@@ -23,8 +23,21 @@ export function classColor(cls, index = 0) {
   return SUBJECT_COLORS[index % SUBJECT_COLORS.length];
 }
 
-export function letterGrade(pct) {
+export function letterGrade(pct, customScale = null) {
   if (pct == null || Number.isNaN(pct)) return '—';
+  if (Array.isArray(customScale) && customScale.length > 0) {
+    const parsed = customScale
+      .map((s) => ({
+        letter: s?.letter ?? s?.grade ?? s?.label ?? null,
+        min: Number(s?.min ?? s?.minPct ?? s?.min_pct ?? s?.threshold ?? s?.cutoff),
+      }))
+      .filter((s) => s.letter && Number.isFinite(s.min))
+      .sort((a, b) => b.min - a.min);
+    if (parsed.length > 0) {
+      const hit = parsed.find((s) => pct >= s.min);
+      return hit ? String(hit.letter) : String(parsed[parsed.length - 1].letter);
+    }
+  }
   if (pct >= 93) return 'A';
   if (pct >= 90) return 'A-';
   if (pct >= 87) return 'B+';
@@ -63,48 +76,116 @@ export function gradeTone(pct) {
   return 'pill-red';
 }
 
+const META_WEIGHT_KEYS = new Set(['mode', 'marks', 'scale', 'categories', 'grading_scale', 'drop_lowest', 'type']);
+
 /**
- * Computes a class's weighted average from scored items + optional what-if overrides/additions.
- * items: [{ id, category, points_earned, points_possible }]
+ * Normalizes Meraki's `classes.weights` jsonb — handles BOTH:
+ *  - Rich config: { mode: 'unweighted'|'weighted', marks: [...], scale: [...], categories: [...] }
+ *  - Legacy flat map: { homework: 20, quizzes: 30, tests: 50 }
+ */
+export function parseClassWeights(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { mode: 'unweighted', entries: [], categoryNames: [], scale: null };
+  }
+
+  const rawMode = typeof raw.mode === 'string' ? raw.mode.toLowerCase() : null;
+  const scale = Array.isArray(raw.scale) ? raw.scale : null;
+  const entries = [];
+  const categoryNames = [];
+
+  // 1. Structured `categories` field (array of objects or key->number map)
+  if (Array.isArray(raw.categories)) {
+    for (const item of raw.categories) {
+      if (typeof item === 'string' && item.trim()) {
+        categoryNames.push(item.trim());
+      } else if (item && typeof item === 'object') {
+        const name = String(item.name ?? item.label ?? item.title ?? item.category ?? item.key ?? '').trim();
+        if (!name) continue;
+        categoryNames.push(name);
+        const w = Number(item.weight ?? item.pct ?? item.percent ?? item.percentage);
+        if (Number.isFinite(w) && w > 0) {
+          entries.push({ name, weight: w });
+        }
+      }
+    }
+  } else if (raw.categories && typeof raw.categories === 'object') {
+    for (const [k, v] of Object.entries(raw.categories)) {
+      const name = k.trim();
+      if (!name) continue;
+      categoryNames.push(name);
+      const w = Number(v);
+      if (typeof v !== 'object' && Number.isFinite(w) && w > 0) {
+        entries.push({ name, weight: w });
+      }
+    }
+  } else {
+    // 2. Legacy flat map { homework: 20, quizzes: 30, tests: 50 } — strictly ignore non-numeric/meta keys
+    for (const [k, v] of Object.entries(raw)) {
+      if (META_WEIGHT_KEYS.has(k.toLowerCase())) continue;
+      if (v == null || typeof v === 'object' || typeof v === 'boolean') continue;
+      const w = Number(v);
+      if (Number.isFinite(w) && w > 0) {
+        categoryNames.push(k);
+        entries.push({ name: k, weight: w });
+      }
+    }
+  }
+
+  const isExplicitUnweighted = rawMode === 'unweighted' || rawMode === 'points' || rawMode === 'total_points';
+  const mode = isExplicitUnweighted || entries.length === 0 ? 'unweighted' : 'weighted';
+  return {
+    mode,
+    entries: mode === 'weighted' ? entries : [],
+    categoryNames: [...new Set(categoryNames)],
+    scale,
+  };
+}
+
+/**
+ * Computes a class's grade (weighted or unweighted total points) from scored items.
  */
 export function computeClassGrade(cls, items) {
+  const parsed = parseClassWeights(cls?.weights);
   const scored = items.filter(
     (it) => it.points_earned != null && Number.isFinite(Number(it.points_earned)) && Number(it.points_possible) > 0
   );
   if (scored.length === 0) {
-    return { pct: null, letter: '—', categories: [], earnedTotal: 0, possibleTotal: 0 };
+    return { pct: null, letter: '—', mode: parsed.mode, categories: [], earnedTotal: 0, possibleTotal: 0 };
   }
 
-  const weights = cls?.weights && typeof cls.weights === 'object' ? cls.weights : null;
   const byCat = new Map();
   for (const it of scored) {
-    const cat = (it.category || 'other').toLowerCase();
-    const bucket = byCat.get(cat) || { earned: 0, possible: 0, count: 0 };
+    const rawCat = String(it.category || 'Other').trim() || 'Other';
+    const key = rawCat.toLowerCase();
+    const bucket = byCat.get(key) || { label: rawCat, earned: 0, possible: 0, count: 0 };
     bucket.earned += Number(it.points_earned);
     bucket.possible += Number(it.points_possible);
     bucket.count += 1;
-    byCat.set(cat, bucket);
+    byCat.set(key, bucket);
   }
 
   const earnedTotal = scored.reduce((s, it) => s + Number(it.points_earned), 0);
   const possibleTotal = scored.reduce((s, it) => s + Number(it.points_possible), 0);
 
-  if (!weights || Object.keys(weights).length === 0) {
+  if (parsed.mode !== 'weighted' || parsed.entries.length === 0) {
     const pct = possibleTotal > 0 ? (earnedTotal / possibleTotal) * 100 : null;
-    const categories = [...byCat.entries()].map(([name, b]) => ({
-      name,
+    const categories = [...byCat.values()].map((b) => ({
+      name: b.label,
       weight: null,
       earned: b.earned,
       possible: b.possible,
       count: b.count,
       pct: b.possible > 0 ? (b.earned / b.possible) * 100 : null,
     }));
-    return { pct, letter: letterGrade(pct), categories, earnedTotal, possibleTotal };
+    return { pct, letter: letterGrade(pct, parsed.scale), mode: 'unweighted', categories, earnedTotal, possibleTotal };
   }
 
   const normWeights = new Map();
-  for (const [k, v] of Object.entries(weights)) {
-    normWeights.set(k.toLowerCase(), Number(v) || 0);
+  const displayNames = new Map();
+  for (const { name, weight } of parsed.entries) {
+    const k = name.toLowerCase();
+    normWeights.set(k, weight);
+    displayNames.set(k, name);
   }
 
   let weightedSum = 0;
@@ -112,19 +193,26 @@ export function computeClassGrade(cls, items) {
   const seenCats = new Set([...normWeights.keys(), ...byCat.keys()]);
   const categories = [];
 
-  for (const cat of seenCats) {
-    const w = normWeights.get(cat) ?? 0;
-    const b = byCat.get(cat) || { earned: 0, possible: 0, count: 0 };
+  for (const catKey of seenCats) {
+    const w = normWeights.get(catKey) ?? null;
+    const b = byCat.get(catKey) || { label: displayNames.get(catKey) || catKey, earned: 0, possible: 0, count: 0 };
     const catPct = b.possible > 0 ? (b.earned / b.possible) * 100 : null;
-    if (catPct != null && w > 0) {
+    if (catPct != null && w != null && w > 0) {
       weightedSum += catPct * w;
       activeWeight += w;
     }
-    categories.push({ name: cat, weight: w, earned: b.earned, possible: b.possible, count: b.count, pct: catPct });
+    categories.push({
+      name: displayNames.get(catKey) || b.label,
+      weight: w,
+      earned: b.earned,
+      possible: b.possible,
+      count: b.count,
+      pct: catPct,
+    });
   }
 
   const pct = activeWeight > 0 ? weightedSum / activeWeight : (possibleTotal > 0 ? (earnedTotal / possibleTotal) * 100 : null);
-  return { pct, letter: letterGrade(pct), categories, earnedTotal, possibleTotal };
+  return { pct, letter: letterGrade(pct, parsed.scale), mode: 'weighted', categories, earnedTotal, possibleTotal };
 }
 
 export function formatPct(pct, digits = 1) {
@@ -170,11 +258,13 @@ export function daysUntil(str) {
   return Math.round((target - startToday) / 86400000);
 }
 
-export function relativeDueLabel(str) {
+export function relativeDueLabel(str, { showOverdue = false } = {}) {
   const diff = daysUntil(str);
   if (diff == null) return 'No due date';
-  if (diff < -1) return `${Math.abs(diff)}d overdue`;
-  if (diff === -1) return 'Yesterday';
+  if (diff < 0) {
+    if (!showOverdue) return formatShortDate(str);
+    return diff === -1 ? 'Yesterday' : `${Math.abs(diff)}d past due`;
+  }
   if (diff === 0) return 'Due today';
   if (diff === 1) return 'Due tomorrow';
   if (diff <= 7) return `In ${diff} days`;

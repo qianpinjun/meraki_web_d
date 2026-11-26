@@ -18,7 +18,10 @@ function statusOf(asg) {
   if (sub?.status === 'submitted' || sub?.status === 'collected') return { key: 'submitted', label: 'Submitted', tone: 'pill-accent' };
   if (sub?.status === 'draft' || getLocalDraft(asg.id)) return { key: 'draft', label: 'Draft', tone: 'pill-violet' };
   const diff = daysUntil(asg.due_date);
-  if (diff != null && diff < 0) return { key: 'missing', label: 'Past due', tone: 'pill-red' };
+  if (diff != null && diff < 0) {
+    if (asg.submission_mode === 'online') return { key: 'missing', label: 'Unsubmitted', tone: 'pill-red' };
+    return { key: 'past', label: asg.submission_mode === 'collected' ? 'Collected' : 'Past', tone: '' };
+  }
   return { key: 'todo', label: 'To Do', tone: 'pill-amber' };
 }
 

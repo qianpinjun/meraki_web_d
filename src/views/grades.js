@@ -2,7 +2,7 @@
 
 import { h, clear, icon } from '../utils/dom.js';
 import {
-  classColor, computeClassGrade, gpaPoints, formatPct, letterGrade, gradeTone, formatShortDate,
+  classColor, parseClassWeights, computeClassGrade, gpaPoints, formatPct, letterGrade, gradeTone, formatShortDate,
 } from '../utils/math.js';
 import { store, emit, classById } from '../store/state.js';
 import { openModal, toast } from './palette.js';
@@ -142,7 +142,9 @@ export function renderGrades({ onOpenAssignment }) {
     function populateCats() {
       clear(catSelect);
       const cls = classById(selectedClassId);
-      const cats = cls?.weights ? Object.keys(cls.weights) : ['homework', 'quizzes', 'tests'];
+      const parsed = parseClassWeights(cls?.weights);
+      const fromAsgs = [...new Set(store.assignments.filter((a) => a.class_id === selectedClassId && a.category).map((a) => a.category))];
+      const cats = parsed.categoryNames.length ? parsed.categoryNames : (fromAsgs.length ? fromAsgs : ['Homework', 'Quizzes', 'Tests']);
       cats.forEach((c) => catSelect.appendChild(h('option', { value: c, text: c })));
     }
     populateCats();
