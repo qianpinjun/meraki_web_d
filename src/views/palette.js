@@ -120,6 +120,7 @@ export function openPalette({ onOpenAssignment, onOpenClass } = {}) {
     { group: 'Navigate', label: 'Portfolio', hint: 'Artifacts', run: () => setRoute('portfolio') },
     { group: 'Navigate', label: 'Files & Handouts', hint: 'Storage', run: () => setRoute('files') },
     { group: 'Navigate', label: 'My Record (Behavior & Detentions)', hint: 'Record', run: () => setRoute('behavior') },
+    { group: 'Navigate', label: 'Survival Lab (Min-Effort, Excuses & Dodge Game)', hint: 'Fun', run: () => setRoute('survival') },
     { group: 'Navigate', label: 'Settings, MFA & Privacy', hint: 'System', run: () => setRoute('settings') },
     {
       group: 'Actions',

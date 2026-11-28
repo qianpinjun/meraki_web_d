@@ -21,6 +21,7 @@ import {
   renderAnnouncements, renderDiscussions, renderBehavior,
 } from './views/records.js';
 import { renderSettings } from './views/settings.js';
+import { renderSurvival, toggleBossMode } from './views/survival.js';
 import { openPalette, closeDrawer, closeModal, closePalette, toast } from './views/palette.js';
 
 const NAV_GROUPS = [
@@ -55,7 +56,10 @@ const NAV_GROUPS = [
   },
   {
     label: 'System',
-    items: [{ id: 'settings', label: 'Settings & MFA', icon: 'settings' }],
+    items: [
+      { id: 'survival', label: 'Survival Lab', icon: 'sparkles' },
+      { id: 'settings', label: 'Settings & MFA', icon: 'settings' },
+    ],
   },
 ];
 
@@ -84,6 +88,7 @@ function renderActiveView() {
     case 'portfolio': return renderPortfolio();
     case 'files': return renderFiles();
     case 'behavior': return renderBehavior();
+    case 'survival': return renderSurvival();
     case 'settings': return renderSettings();
     case 'overview':
     default:
@@ -271,10 +276,14 @@ window.addEventListener('hashchange', () => {
 });
 
 window.addEventListener('keydown', (e) => {
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+  if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'b') {
+    e.preventDefault();
+    toggleBossMode();
+  } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault();
     openPalette(viewCallbacks);
   } else if (e.key === 'Escape') {
+    toggleBossMode(false);
     closePalette();
     closeModal();
     closeDrawer();
