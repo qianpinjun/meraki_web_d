@@ -31,12 +31,9 @@ python serve.py
 
 Then open **http://127.0.0.1:8080** or **http://localhost:8080** (binds both IPv4 and IPv6).
 
-## GitHub Pages Deployment
+## Live Site & Deployment
 
-Live site (once GitHub Pages is enabled with **Settings → Pages → Source: GitHub Actions**):
-**https://qianpinjun.github.io/meraki_web_d/**
-
-This repository includes `.github/workflows/pages.yml` and `.nojekyll`. Every push to `main` automatically deploys the static site.
+Live site: **https://meraki-edu.checkriver.com** (hosted via GitHub Pages from `main`, with `CNAME` pointing `meraki-edu.checkriver.com` → `qianpinjun.github.io`).
 
 ## Reference
 
